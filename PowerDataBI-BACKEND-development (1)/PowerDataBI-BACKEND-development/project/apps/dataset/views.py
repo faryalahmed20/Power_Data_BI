@@ -141,18 +141,19 @@ class DatasetViewSet(viewsets.ModelViewSet):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
-            # Save file to storage
-            upload_dir = os.path.join(
-                settings.MEDIA_ROOT,
-                "business",
-                str(business_id),
-                "datasets",
+                       # Save file using a relative storage path
+            safe_file_name = os.path.basename(
+                file_name.replace("\\", "/")
             )
-            os.makedirs(upload_dir, exist_ok=True)
 
-            file_path = os.path.join(upload_dir, file_name)
-            path = default_storage.save(file_path, ContentFile(file.read()))
-            full_path = os.path.join(settings.MEDIA_ROOT, path)
+            file_path = (
+                f"business/{business_id}/datasets/{safe_file_name}"
+            )
+
+            file.seek(0)
+            path = default_storage.save(file_path, file)
+
+            full_path = default_storage.path(path)
 
             dataset = Dataset.objects.create(
                 file_name=file_name,
