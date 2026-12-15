@@ -171,12 +171,36 @@ class DatasetViewSet(viewsets.ModelViewSet):
                 f"[USER: {user.id}] [UPLOAD-DATASET] Dataset created: {dataset.id} - {file_name}"
             )
 
+                        # Save uploaded file in PostgreSQL for Celery access
+            from django.db import connection
+            from pathlib import Path
+
+            if connection.vendor == "postgresql":
+                raw_file = Path(full_path).read_bytes()
+
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        """
+                        INSERT INTO dataset_file_backup
+                        (dataset_id, file_content)
+                        VALUES (%s, %s)
+                        ON CONFLICT (dataset_id)
+                        DO NOTHING
+                        """,
+                        [dataset.id, raw_file],
+                    )
+
+                logger.info(
+                    f"Dataset {dataset.id} backed up successfully"
+                )
+
             # Trigger ingestion asynchronously if auto_ingest is true
             if auto_ingest:
                 try:
                     logger.info(
                         f"[USER: {user.id}] [UPLOAD-DATASET] Triggering async ingestion for dataset {dataset.id}"
                     )
+                    
                     # Trigger ingestion in background (non-blocking)
                     from apps.dataset.tasks import trigger_dataset_ingestion_task
 
