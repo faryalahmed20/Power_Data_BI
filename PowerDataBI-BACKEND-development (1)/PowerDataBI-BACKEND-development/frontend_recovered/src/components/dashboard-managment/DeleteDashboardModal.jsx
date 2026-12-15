@@ -1,0 +1,55 @@
+import { Dialog, DialogOverlay, DialogContent, DialogTitle, DialogDescription } from "@radix-ui/react-dialog";
+import { Button } from "../material-ui/button";
+import { AlertTriangle, X } from "lucide-react";
+
+export default function DeleteDashboardModal({ isOpen, onClose, onConfirm }) {
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogOverlay className="fixed inset-0 bg-black/30 backdrop-blur-sm z-50 animate-in fade-in duration-200" />
+      <DialogContent className="fixed top-1/2 left-1/2 max-w-md w-full -translate-x-1/2 -translate-y-1/2 bg-white rounded-2xl shadow-2xl p-0 z-50 border border-blue-100 animate-in zoom-in-95 duration-200">
+        
+        {/* Header */}
+        <div className="flex items-center justify-between p-6 border-b border-gray-100">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-full bg-red-50 flex items-center justify-center">
+              <AlertTriangle className="w-5 h-5 text-red-600" />
+            </div>
+            <DialogTitle className="text-xl font-semibold" style={{ color: '#2D2D7E' }}>
+              Delete Dashboard
+            </DialogTitle>
+          </div>
+          <button 
+            onClick={onClose}
+            className="p-2 hover:bg-gray-100 rounded-full transition-colors text-gray-400 hover:text-gray-600"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Content */}
+        <div className="p-6">
+          <DialogDescription className="text-gray-600 leading-relaxed">
+            Are you sure you want to delete this dashboard? This action cannot be undone and all associated data configurations will be lost.
+          </DialogDescription>
+        </div>
+
+        {/* Footer */}
+        <div className="flex justify-end gap-3 p-6 bg-gray-50 rounded-b-2xl border-t border-gray-100">
+          <Button 
+            variant="outline" 
+            onClick={onClose}
+            className="px-4 py-2 text-gray-700 bg-white border-gray-200 hover:bg-gray-50 hover:text-gray-900"
+          >
+            Cancel
+          </Button>
+          <Button 
+            onClick={onConfirm}
+            className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white shadow-sm hover:shadow transition-all"
+          >
+            Delete Dashboard
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}

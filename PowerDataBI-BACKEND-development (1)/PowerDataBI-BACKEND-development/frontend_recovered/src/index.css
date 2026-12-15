@@ -1,0 +1,89 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+/* App shell */
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  @apply text-slate-800 antialiased;
+}
+button {
+  cursor: pointer;
+}
+
+:root {
+  --brand-navy: #2d2d7e;
+  --brand-cyan: #1ea7de;
+  --login-ink: #0f1a33;
+  --login-mist: #f1f6ff;
+}
+
+/* Reusable UI pieces */
+@layer components {
+  .card {
+    @apply rounded-2xl border border-slate-200 bg-white/90 shadow-sm backdrop-blur;
+  }
+  .kpi {
+    @apply rounded-2xl border border-slate-200 bg-white/90 p-4 shadow-sm;
+  }
+  .toolbar-btn {
+    @apply inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm hover:bg-slate-100;
+  }
+  .btn-primary {
+    @apply inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-white shadow hover:bg-blue-700;
+  }
+  .section-h {
+    @apply px-4 pt-4 text-slate-700 font-semibold;
+  }
+  .section-p {
+    @apply px-4 pb-4;
+  }
+}
+
+@layer utilities {
+  .ring-card {
+    @apply ring-1 ring-slate-200;
+  }
+}
+
+@layer components {
+  .login-fade-up {
+    animation: loginFadeUp 0.7s ease forwards;
+  }
+  .login-delay-1 {
+    animation-delay: 0.08s;
+  }
+  .login-delay-2 {
+    animation-delay: 0.16s;
+  }
+  .login-delay-3 {
+    animation-delay: 0.24s;
+  }
+  .login-float {
+    animation: loginFloat 8s ease-in-out infinite;
+  }
+}
+
+@keyframes loginFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes loginFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
+}

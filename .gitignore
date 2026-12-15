@@ -1,0 +1,92 @@
+﻿
+# Environment and secrets
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+credentials.json
+service-account*.json
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.venv_new/
+venv/
+.pytest_cache/
+
+# Frontend
+node_modules/
+dist/
+build/
+
+# Database
+*.sqlite3
+*.db
+
+# Client datasets
+*.csv
+*.xlsx
+*.xls
+*.parquet
+media/
+uploads/
+data/business/
+
+# Temporary files
+*.log
+*.zip
+.vscode/
+.idea/
+.ipynb_checkpoints/
+
+
+# Environment and secrets
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+credentials.json
+service-account*.json
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.venv_new/
+venv/
+.pytest_cache/
+
+# Frontend
+node_modules/
+dist/
+build/
+
+# Database
+*.sqlite3
+*.db
+
+# Client datasets
+*.csv
+*.xlsx
+*.xls
+*.parquet
+media/
+uploads/
+data/business/
+
+# Temporary files
+*.log
+*.zip
+.vscode/
+.idea/
+.ipynb_checkpoints/
+
+
+# Debug files
+debug_data_value.json
+debug_vega_spec.json

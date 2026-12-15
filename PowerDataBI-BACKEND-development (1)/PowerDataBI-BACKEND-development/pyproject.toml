@@ -1,0 +1,14 @@
+[project]
+name = "agents"
+version = "0.1.0"
+description = "Agentic backend logic for Power Data BI"
+authors = [{ name="Your Name", email="you@example.com" }]
+readme = "README.md"
+requires-python = ">=3.8"
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["agents"]
