@@ -11,7 +11,7 @@ import coloredlogs
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-load_dotenv(BASE_DIR.parent / ".env", override=True)
+load_dotenv(BASE_DIR.parent / ".env", override=False)
 
 BASE_DIRECTORY = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -40,7 +40,7 @@ GOOGLE_CLIENT_ID = os.getenv("GOOGLE_CLIENT_ID", "")
 ENCRYPTION_KEY = b"lz5DSIYwcCMlOQIOw0Pc2b11eO_7zvkBE2U5c5EOgFY="
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv("DEBUG", default=False)
+#DEBUG = os.getenv("DEBUG", default=False)
 
 
 def _csv_env(name, default):
@@ -172,15 +172,26 @@ WSGI_APPLICATION = "config.wsgi.application"
 #     }
 # }
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": BASE_DIR / "FYP_DATABASE.sqlite3",
-        "OPTIONS": {
-            "timeout": 30,
-        },
+if os.getenv("RAILWAY_ENVIRONMENT"):
+    import dj_database_url
+
+    DATABASES = {
+        "default": dj_database_url.parse(
+            os.environ["DATABASE_URL"],
+            conn_max_age=60,
+            ssl_require=True,
+        )
     }
-}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": BASE_DIR / "FYP_DATABASE.sqlite3",
+            "OPTIONS": {
+                "timeout": 30,
+            },
+        }
+    }
 
 
 # Password validation
