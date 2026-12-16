@@ -173,6 +173,40 @@ class NL4DVService:
                 data_value = [
                     r for r in data_value if r.get("campaign_name") not in (None, "")
                 ]
+                            # Normalize records before NL4DV initialization
+            if data_value:
+                all_columns = list(dict.fromkeys(
+                    key
+                    for row in data_value
+                    for key in row.keys()
+                ))
+
+                data_value = [
+                    {
+                        key: row.get(key, None)
+                        for key in all_columns
+                    }
+                    for row in data_value
+                ]
+
+                if attribute_datatype:
+                    attribute_datatype = {
+                        key: value
+                        for key, value in attribute_datatype.items()
+                        if key in all_columns
+                    }
+
+                if isinstance(alias_value, dict):
+                    alias_value = {
+                        key: value
+                        for key, value in alias_value.items()
+                        if key in all_columns
+                    }
+
+                logger.info(
+                    f"Normalized {len(data_value)} records "
+                    f"with {len(all_columns)} columns"
+                )
             # Initialize NL4DV
             self.nl4dv_instance = NL4DV(
                 data_value=data_value,
