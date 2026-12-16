@@ -1,28 +1,15 @@
 """
-Column validation utilities for NL4DV visualization results.
-
-After the LLM returns a structured response we walk every column reference
-(attributeMap keys, visList attributes, vlSpec encoding fields, taskMap
-attributes) and verify each one against the dataset's known columns.
-
-Strategy:
-  1. Exact match           → OK
-  2. Case-insensitive match → auto-correct silently (log it)
-  3. Fuzzy match ≥ 0.75     → auto-correct silently (log it)
-  4. No match              → mark as unrecoverable, trigger retry
-
-auto-corrections are applied in-place on the result dict.
-
-ErrorCategory is a str-enum so members compare equal to their string value,
-making it safe to compare against the plain "category" strings that
-nl4dv/__init__.py writes into its response dicts without any import there.
+Validate NL4DV field references while respecting Vega-Lite
+aggregations, calculated fields and transform scope.
 """
 
 import logging
+import re
 from dataclasses import dataclass, field
 from difflib import get_close_matches
 from enum import Enum
-from typing import Any, Dict, Generator, List
+from typing import Any, Dict, List
+
 
 logger = logging.getLogger(__name__)
 
@@ -30,165 +17,363 @@ FUZZY_CUTOFF = 0.75
 
 
 class ErrorCategory(str, Enum):
-    """Structured error categories for LLM visualization generation failures.
-
-    Stored as a prefix on Graph.error_message so the frontend can distinguish
-    error types without a schema migration.  The str mixin means:
-        ErrorCategory.PARSE_ERROR == "PARSE_ERROR"  # True
-    which keeps comparisons against the plain string values that
-    nl4dv/__init__.py embeds in its response dicts working without any import.
-
-    Prefix format written to error_message:  "[PARSE_ERROR] <detail>"
-    """
-
     PARSE_ERROR = "PARSE_ERROR"
-    """LLM response was not valid JSON — json.loads failed or no {…} found."""
-
     SCHEMA_ERROR = "SCHEMA_ERROR"
-    """JSON parsed but failed pydantic shape validation."""
-
     HALLUCINATED_FIELD = "HALLUCINATED_FIELD"
-    """LLM referenced column names that do not exist in the dataset and
-    could not be corrected by case-insensitive / fuzzy matching."""
-
     EMPTY_VISLIST = "EMPTY_VISLIST"
-    """LLM returned valid JSON but visList is empty — no chart produced."""
-
     INVALID_VLSPEC = "INVALID_VLSPEC"
-    """Vega-Lite spec is missing required fields (mark or encoding)."""
-
     LLM_CALL_ERROR = "LLM_CALL_ERROR"
-    """LiteLLM raised an exception during the API call itself."""
 
     def prefixed(self, detail: str) -> str:
-        """Return '[CATEGORY] detail' for storage in error_message."""
         return f"[{self.value}] {detail}"
 
 
 @dataclass
 class ValidationReport:
     ok: bool
-    corrected_columns: Dict[str, str] = field(default_factory=dict)
-    unrecoverable: List[str] = field(default_factory=list)
-
-
-def _walk_referenced_fields(result: Dict[str, Any]) -> Generator[str, None, None]:
-    """
-    Yield every column name that the LLM result references, de-duplicated.
-    Touches: attributeMap keys & names, visList attributes, vlSpec encoding
-    fields (including nested tooltip lists), taskMap attributes.
-    """
-    seen = set()
-
-    def emit(name):
-        if isinstance(name, str) and name not in seen:
-            seen.add(name)
-            yield name
-
-    # attributeMap
-    for key, entry in (result.get("attributeMap") or {}).items():
-        yield from emit(key)
-        if isinstance(entry, dict):
-            yield from emit(entry.get("name"))
-
-    # visList
-    for vis in result.get("visList") or []:
-        for attr in vis.get("attributes") or []:
-            yield from emit(attr)
-        enc = (vis.get("vlSpec") or {}).get("encoding") or {}
-        for ch, cfg in enc.items():
-            if isinstance(cfg, dict):
-                yield from emit(cfg.get("field"))
-                for t in cfg.get("tooltip") or []:
-                    if isinstance(t, dict):
-                        yield from emit(t.get("field"))
-
-    # taskMap
-    for items in (result.get("taskMap") or {}).values():
-        if isinstance(items, list):
-            for item in items:
-                if isinstance(item, dict):
-                    for attr in item.get("attributes") or []:
-                        yield from emit(attr)
-
-
-def validate_and_correct_columns(
-    result: Dict[str, Any], known_columns: List[str]
-) -> ValidationReport:
-    """
-    Validate every column reference in *result* against *known_columns*.
-    Returns a ValidationReport and, when corrections are possible, mutates
-    *result* in-place with the corrected column names.
-    """
-    if not isinstance(result, dict):
-        return ValidationReport(ok=False)
-
-    known_set = set(known_columns)
-    lower_map: Dict[str, str] = {c.lower(): c for c in known_columns}
-    rename_map: Dict[str, str] = {}
-
-    for name in _walk_referenced_fields(result):
-        if name in known_set or name in rename_map:
-            continue
-        # Case-insensitive match
-        if name.lower() in lower_map:
-            rename_map[name] = lower_map[name.lower()]
-            continue
-        # Fuzzy match
-        matches = get_close_matches(name, known_columns, n=1, cutoff=FUZZY_CUTOFF)
-        if matches:
-            rename_map[name] = matches[0]
-        else:
-            rename_map[name] = None  # unrecoverable sentinel
-
-    corrected = {k: v for k, v in rename_map.items() if v is not None}
-    unrecoverable = [k for k, v in rename_map.items() if v is None]
-
-    if corrected:
-        logger.info(f"[VALIDATOR] Auto-correcting columns: {corrected}")
-        _apply_renames(result, corrected)
-
-    if unrecoverable:
-        logger.warning(f"[VALIDATOR] Unrecoverable column references: {unrecoverable}")
-
-    return ValidationReport(
-        ok=len(unrecoverable) == 0,
-        corrected_columns=corrected,
-        unrecoverable=unrecoverable,
+    corrected_columns: Dict[str, str] = field(
+        default_factory=dict
+    )
+    unrecoverable: List[str] = field(
+        default_factory=list
     )
 
 
-def _apply_renames(result: Dict[str, Any], rename_map: Dict[str, str]) -> None:
-    """Mutate *result* in-place, replacing every hallucinated column per rename_map."""
-    if not rename_map:
-        return
+def _items(value):
+    return value if isinstance(value, list) else []
 
-    # --- attributeMap ---
-    am = result.get("attributeMap") or {}
-    for old, new in list(rename_map.items()):
-        if old in am:
-            am[new] = am.pop(old)
-            if isinstance(am[new], dict) and "name" in am[new]:
-                am[new]["name"] = new
 
-    # --- visList ---
-    for vis in result.get("visList") or []:
-        if "attributes" in vis:
-            vis["attributes"] = [rename_map.get(a, a) for a in vis["attributes"]]
-        enc = (vis.get("vlSpec") or {}).get("encoding") or {}
-        for ch, cfg in enc.items():
-            if isinstance(cfg, dict):
-                if cfg.get("field") in rename_map:
-                    cfg["field"] = rename_map[cfg["field"]]
-                for t in cfg.get("tooltip") or []:
-                    if isinstance(t, dict) and t.get("field") in rename_map:
-                        t["field"] = rename_map[t["field"]]
+def _objects(value):
+    for obj in value if isinstance(value, list) else [value]:
+        if isinstance(obj, dict):
+            yield obj
 
-    # --- taskMap ---
-    for items in (result.get("taskMap") or {}).values():
-        if isinstance(items, list):
-            for item in items:
-                if isinstance(item, dict) and "attributes" in item:
-                    item["attributes"] = [
-                        rename_map.get(a, a) for a in item["attributes"]
-                    ]
+
+def validate_and_correct_columns(
+    result: Dict[str, Any],
+    known_columns: List[str],
+) -> ValidationReport:
+
+    if not isinstance(result, dict):
+        return ValidationReport(False)
+
+    source = {
+        c for c in known_columns
+        if isinstance(c, str)
+    }
+
+    report = ValidationReport(True)
+    outputs = set()
+
+    def reject(name):
+        report.ok = False
+
+        if name not in report.unrecoverable:
+            report.unrecoverable.append(name)
+
+    def resolve(name, scope):
+
+        if not isinstance(name, str) or name in scope:
+            return name
+
+        # Case-insensitive matching
+        matches = [
+            c for c in scope
+            if c.casefold() == name.casefold()
+        ]
+
+        # Avoid guessing undeclared calculated measures
+        if not matches and name.casefold() not in {
+            "count",
+            "year_month",
+            "total_sales",
+        }:
+            matches = get_close_matches(
+                name,
+                sorted(scope),
+                n=2,
+                cutoff=FUZZY_CUTOFF,
+            )
+
+        if len(matches) != 1:
+            reject(name)
+            return name
+
+        report.corrected_columns[name] = matches[0]
+
+        return matches[0]
+
+    def check_list(obj, key, scope):
+
+        if isinstance(obj.get(key), list):
+            obj[key] = [
+                resolve(x, scope)
+                for x in obj[key]
+            ]
+
+    def check_field(obj, scope):
+
+        if "field" in obj:
+            obj["field"] = resolve(
+                obj["field"],
+                scope,
+            )
+
+    def check_encoding(
+        obj,
+        scope,
+        arc,
+        channel,
+        local,
+    ):
+
+        for item in _objects(obj):
+
+            name = item.get("field")
+
+            # Count aggregation support
+            placeholder = (
+                isinstance(name, str)
+                and name in {"count", "*"}
+                and name not in scope
+            )
+
+            if (
+                item.get("aggregate") == "count"
+                or (
+                    arc
+                    and channel == "theta"
+                    and placeholder
+                    and not item.get("aggregate")
+                )
+            ):
+                item.pop("field", None)
+                item["aggregate"] = "count"
+
+                local.add("count")
+
+                if placeholder:
+                    local.add(name)
+
+            else:
+                check_field(item, scope)
+
+            # Nested encoding support
+            for key in (
+                "tooltip",
+                "condition",
+                "sort",
+            ):
+                check_encoding(
+                    item.get(key),
+                    scope,
+                    arc,
+                    key,
+                    local,
+                )
+
+    def walk(spec, inherited, local):
+
+        scope = set(inherited)
+
+        # Validate Vega-Lite transformations
+        for t in _objects(spec.get("transform")):
+
+            check_field(t, scope)
+            check_list(t, "groupby", scope)
+            check_list(t, "fold", scope)
+
+            # Sort fields
+            for sort in _objects(t.get("sort")):
+                check_field(sort, scope)
+
+            # Filter fields
+            for pred in _objects(t.get("filter")):
+                check_field(pred, scope)
+
+            # Validate calculated field references
+            expr = t.get("calculate")
+
+            if isinstance(expr, str):
+
+                for dot, bracket in re.findall(
+                    r"""\bdatum(?:\.([a-zA-Z_]\w*)|\[['"]([^'"]+)['"]\])""",
+                    expr,
+                ):
+                    if (dot or bracket) not in scope:
+                        reject(dot or bracket)
+
+            new = set()
+
+            # Aggregation and window transformations
+            for key in (
+                "aggregate",
+                "joinaggregate",
+                "window",
+            ):
+
+                for op in _objects(t.get(key)):
+
+                    if op.get("op") == "count":
+                        op.pop("field", None)
+
+                    else:
+                        check_field(op, scope)
+
+                    if isinstance(op.get("as"), str):
+                        new.add(op["as"])
+
+            # Aggregate transformation produces a new scope
+            if "aggregate" in t:
+
+                scope = {
+                    x
+                    for x in _items(t.get("groupby"))
+                    if isinstance(x, str)
+                }
+
+            # Register calculated and derived fields
+            if any(
+                k in t
+                for k in (
+                    "calculate",
+                    "timeUnit",
+                    "bin",
+                    "fold",
+                    "stack",
+                    "flatten",
+                )
+            ):
+
+                alias = t.get("as")
+
+                new.update(
+                    x
+                    for x in (
+                        [alias]
+                        if isinstance(alias, str)
+                        else _items(alias)
+                    )
+                    if isinstance(x, str)
+                )
+
+            scope.update(new)
+            local.update(new)
+
+        # Detect pie and donut charts
+        mark = spec.get("mark")
+
+        arc = (
+            mark.get("type")
+            if isinstance(mark, dict)
+            else mark
+        ) == "arc"
+
+        # Validate chart encoding
+        for enc in _objects(spec.get("encoding")):
+
+            for channel, value in enc.items():
+
+                check_encoding(
+                    value,
+                    scope,
+                    arc,
+                    channel,
+                    local,
+                )
+
+        # Support layered and combined charts
+        for key in (
+            "layer",
+            "concat",
+            "hconcat",
+            "vconcat",
+            "spec",
+        ):
+
+            for child in _objects(spec.get(key)):
+
+                walk(
+                    child,
+                    scope,
+                    local,
+                )
+
+    # Validate visualization list
+    for vis in _objects(result.get("visList")):
+
+        local = set()
+
+        for spec in _objects(vis.get("vlSpec")):
+
+            walk(
+                spec,
+                source,
+                local,
+            )
+
+        check_list(
+            vis,
+            "attributes",
+            source | local,
+        )
+
+        outputs.update(local)
+
+    # Include valid calculated fields in metadata
+    metadata = source | outputs
+
+    # Validate attributeMap
+    for am in _objects(result.get("attributeMap")):
+
+        for old, entry in list(am.items()):
+
+            new = resolve(
+                old,
+                metadata,
+            )
+
+            if isinstance(entry, dict) and "name" in entry:
+
+                entry["name"] = resolve(
+                    entry["name"],
+                    metadata,
+                )
+
+            if old != new:
+
+                if new in am:
+                    reject(old)
+
+                else:
+                    am[new] = am.pop(old)
+
+    # Validate taskMap
+    for tasks in _objects(result.get("taskMap")):
+
+        for group in tasks.values():
+
+            for task in _objects(group):
+
+                check_list(
+                    task,
+                    "attributes",
+                    metadata,
+                )
+
+    # Logging
+    if report.corrected_columns:
+
+        logger.info(
+            "[VALIDATOR] Corrected columns: %s",
+            report.corrected_columns,
+        )
+
+    if not report.ok:
+
+        logger.warning(
+            "[VALIDATOR] Unknown fields: %s",
+            report.unrecoverable,
+        )
+
+    return report
