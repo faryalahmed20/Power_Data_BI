@@ -294,7 +294,7 @@ class NL4DVService:
                             "No prose, no markdown fences."
                         )
                         logger.warning(f"[NL4DV-SERVICE] {error_category} — retrying with feedback")
-                        result = self.nl4dv_instance.analyze_query_lm_with_feedback(query, feedback)
+                        result = self.nl4dv_instance.analyze_query_lm(query=f"{query}\n\n{feedback}")
 
                 # Field-level validation (hallucinated / case-mismatched columns)
                 if isinstance(result, dict) and not result.get("error"):
@@ -310,7 +310,7 @@ class NL4DVService:
                             "Use ONLY valid columns with EXACT casing as shown in the schema table."
                         )
                         logger.warning(f"[NL4DV-SERVICE] {ErrorCategory.HALLUCINATED_FIELD} {report.unrecoverable} — retrying with feedback")
-                        result = self.nl4dv_instance.analyze_query_lm_with_feedback(query, feedback)
+                        result = self.nl4dv_instance.analyze_query_lm(query=f"{query}\n\n{feedback}")
                         # Re-validate after retry
                         if isinstance(result, dict) and not result.get("error"):
                             report2 = validate_and_correct_columns(result, known_columns)
